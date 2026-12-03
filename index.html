@@ -17,8 +17,13 @@
 <style>
 :root {
   color-scheme: light dark;
+  /* Motion tokens (Emil Kowalski): strong ease-out for enter/exit, ease-in-out for on-screen morphs,
+     the iOS drawer curve for the sheet, and an Apple-style spring (bounce 0.15) for moving indicators. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --spring: cubic-bezier(0.23, 1, 0.32, 1);
+  --spring-dur: 420ms;
 
   --bg: #eef1f8;
   --text: #0b0b10;
@@ -32,10 +37,19 @@
   --hairline: rgba(20, 20, 40, 0.08);
   --field: rgba(255, 255, 255, 0.7);
   --shadow: 0 12px 32px rgba(40, 50, 90, 0.14), 0 1px 3px rgba(40, 50, 90, 0.08);
-  --red: #c42b2b;
-  --green: #17803a;
+  --red: #c42b2b;   /* text: amounts out */
+  --green: #17803a; /* text: amounts in */
+  --mark-out: #f2665c; /* chart marks, validated CVD pair */
+  --mark-in: #00785e;
+  --heat-1: #fde5e2; --heat-2: #fabcb4; --heat-3: #f6907f; --heat-4: #f2665c;
   --accent: #0a62f0;
   --scrim: rgba(10, 12, 25, 0.3);
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(0, 0.0336, 0.1145, 0.2197, 0.3336, 0.4457, 0.5498, 0.6423, 0.722, 0.7888, 0.8434, 0.887, 0.9211, 0.9471, 0.9666, 0.9808, 0.9908, 0.9975, 1.0019, 1.0045, 1.0058, 1.0063, 1.0062, 1.0057, 1.0051, 1.0044, 1.0037, 1.003, 1.0024, 1.0019, 1.0014, 1.0011, 1);
+    --spring-dur: 600ms;
+  }
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -53,6 +67,9 @@
     --shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
     --red: #ff7070;
     --green: #4ee18a;
+    --mark-out: #f0605a;
+    --mark-in: #1fa88a;
+    --heat-1: #3a2224; --heat-2: #5f2b2b; --heat-3: #9c3d37; --heat-4: #f0605a;
     --accent: #6aa8ff;
     --scrim: rgba(0, 0, 0, 0.5);
   }
@@ -113,8 +130,14 @@ button, input { font: inherit; color: inherit; }
   -webkit-backdrop-filter: blur(30px) saturate(180%);
   backdrop-filter: blur(30px) saturate(180%);
 }
+/* Cards that scroll get the same look without a live blur: a blur per scrolling card is what drops frames. */
+.glass-lite {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 45%), var(--glass-lite);
+  border: 1px solid var(--edge-low);
+  box-shadow: inset 0 1px 0 var(--edge), var(--shadow);
+}
 @media (prefers-reduced-transparency: reduce) {
-  .glass, .glass-strong, .day-card {
+  .glass, .glass-strong, .glass-lite {
     background: var(--solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -130,15 +153,23 @@ main {
     calc(env(safe-area-inset-right) + 18px)
     calc(env(safe-area-inset-bottom) + 112px)
     calc(env(safe-area-inset-left) + 18px);
+  /* The page recedes while the sheet is up, like iOS. Exit 220ms, enter 320ms on the sheet's curve. */
+  transition: transform 220ms var(--ease-drawer);
 }
-.view { transition: opacity 180ms var(--ease-out); }
-@starting-style { .view { opacity: 0; } }
+html.pushed main { transform: translateY(6px) scale(0.94); transition-duration: 320ms; }
 
 h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; margin: 8px 4px 18px; font-weight: 700; }
 .eyebrow { margin: 0 4px 10px; color: var(--text-2); font-size: 15px; font-weight: 600; letter-spacing: 0.01em; }
 .muted { color: var(--text-2); }
-
 .card { border-radius: 30px; padding: 22px; }
+.section { margin-bottom: 18px; }
+.section > h2, .section-h { font-size: 15px; font-weight: 600; color: var(--text-2); margin: 0 6px 8px; }
+
+/* Rolling digits: each changed character slides in from where the value moved. */
+.roll { overflow: hidden; }
+.ch { display: inline-block; position: relative; white-space: pre; }
+.ch-new { display: inline-block; }
+.ch-old { position: absolute; left: 0; top: 0; }
 
 /* ---------- buttons ---------- */
 .btn {
@@ -152,8 +183,9 @@ h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; margin: 8px 4px
   transition: transform 160ms var(--ease-out);
 }
 .btn:active { transform: scale(0.97); transition-duration: 100ms; }
-.btn:focus-visible, .row:focus-visible, .tab:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-
+.btn:focus-visible, .row:focus-visible, .tab:focus-visible, .cal-cell:focus-visible, .bar-slot:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
 .btn-primary {
   display: block;
   width: 100%;
@@ -178,7 +210,7 @@ h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; margin: 8px 4px
   padding: 0 16px;
 }
 .btn-plain.danger { color: var(--red); }
-.btn-link { background: none; border: 0; padding: 10px 4px; color: var(--accent); font-weight: 500; min-height: 44px; }
+.btn-link { background: none; border: 0; padding: 10px 4px; color: var(--accent); font-weight: 500; min-height: 44px; cursor: pointer; }
 
 /* ---------- setup ---------- */
 .setup { min-height: calc(100dvh - 180px); display: grid; align-content: center; gap: 12px; }
@@ -189,13 +221,13 @@ h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; margin: 8px 4px
 .balance-card { padding: 26px 24px 24px; }
 .balance-label { margin: 0; color: var(--text-2); font-size: 15px; font-weight: 600; }
 .balance {
-  margin: 6px 0 4px;
+  margin: 4px 0 2px;
   font-size: clamp(40px, 12.5vw, 58px);
-  line-height: 1.05;
+  line-height: 1.16;
   font-weight: 700;
   letter-spacing: -0.035em;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums; /* equal-width digits so rolling never shifts the layout */
+  white-space: nowrap;
 }
 .balance.negative { color: var(--red); }
 .balance-sub { margin: 0; color: var(--text-2); font-size: 15px; font-variant-numeric: tabular-nums; }
@@ -218,22 +250,16 @@ h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; margin: 8px 4px
   display: grid; place-items: center;
   color: #fff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 14px rgba(0, 0, 0, 0.14);
+  transition: transform 160ms var(--ease-out);
 }
+.action:active .action-icon { transform: scale(0.9); transition-duration: 100ms; }
 .action-icon svg { width: 22px; height: 22px; }
 .expense .action-icon { background: linear-gradient(180deg, #ff6a6a, #d93030); }
 .income .action-icon { background: linear-gradient(180deg, #3fd47a, #16944a); }
 
-/* ---------- history ---------- */
+/* ---------- movement rows (history + day detail) ---------- */
 .day { margin-bottom: 18px; }
-.day-h { font-size: 15px; font-weight: 600; color: var(--text-2); margin: 0 6px 8px; }
-/* No backdrop-filter here: these scroll, and a blur per day group is the first thing to drop frames. */
-.day-card {
-  border-radius: 22px;
-  overflow: hidden;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 45%), var(--glass-lite);
-  border: 1px solid var(--edge-low);
-  box-shadow: inset 0 1px 0 var(--edge), var(--shadow);
-}
+.day-card { border-radius: 22px; overflow: hidden; }
 .row {
   -webkit-appearance: none;
   appearance: none;
@@ -257,17 +283,124 @@ h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; margin: 8px 4px
 .row-side { align-items: flex-end; flex-shrink: 0; }
 .row-note { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-time, .row-after { font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.row-after { display: block; white-space: nowrap; }
 .row-amt { font-weight: 650; font-variant-numeric: tabular-nums; }
 .row-amt.neg { color: var(--red); }
 .row-amt.pos { color: var(--green); }
-.row.enter { animation: row-in 260ms var(--ease-out) both; }
+/* The movement you just saved: settles in and carries a brief accent wash so you can find it. */
+.row.enter { animation: row-in 300ms var(--ease-out) both, row-flash 1400ms ease 100ms both; }
 @keyframes row-in { from { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+@keyframes row-flash { from { background-color: color-mix(in srgb, var(--accent) 16%, transparent); } }
 .empty { text-align: center; color: var(--text-2); padding: 48px 24px; }
 
+/* ---------- summary ---------- */
+.month-bar { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 8px; margin-bottom: 14px; }
+.month-title { margin: 0; text-align: center; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.icon-btn {
+  width: 48px; height: 48px; border-radius: 50%;
+  display: grid; place-items: center;
+  color: var(--accent);
+}
+.icon-btn svg { width: 22px; height: 22px; }
+.icon-btn:disabled { color: var(--text-2); opacity: 0.4; cursor: default; }
+.icon-btn:disabled:active { transform: none; }
+
+.stats { padding: 18px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin-bottom: 14px; }
+.stat-label { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.stat-val { display: block; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.key { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.key.in { background: var(--mark-in); }
+.key.out { background: var(--mark-out); }
+.split { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 4px; background: var(--hairline); margin: 10px 0 6px; }
+.split > span {
+  position: absolute; inset: 0; border-radius: 4px;
+  transition: clip-path 380ms var(--ease-in-out);
+}
+.split-in { background: var(--mark-in); clip-path: inset(0 100% 0 0 round 4px); }
+.split-out { background: var(--mark-out); clip-path: inset(0 0 0 100% round 4px); }
+.net { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-top: 4px; }
+.net .stat-val { font-size: 19px; }
+
+.cal-card { padding: 16px 14px 14px; margin-bottom: 14px; }
+.cal-week, .cal-days { display: grid; grid-template-columns: repeat(7, 1fr); }
+.cal-week span { text-align: center; font-size: 12px; font-weight: 600; color: var(--text-2); padding-bottom: 6px; }
+.cal-grid { position: relative; z-index: 0; }
+.cal-cell {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  aspect-ratio: 1;
+  border: 0;
+  background: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.cal-cell::before { /* the heat tile, inset 2px: the surface gap between tiles */
+  content: ""; position: absolute; inset: 2px; border-radius: 11px; background: transparent; z-index: 0;
+}
+.cal-cell[data-level="1"]::before { background: var(--heat-1); }
+.cal-cell[data-level="2"]::before { background: var(--heat-2); }
+.cal-cell[data-level="3"]::before { background: var(--heat-3); }
+.cal-cell[data-level="4"]::before { background: var(--heat-4); }
+@media (prefers-color-scheme: dark) { .cal-cell[data-level="4"] .num { color: #1b0b09; } }
+.cal-cell .num { position: relative; z-index: 2; transition: transform 160ms var(--ease-out); }
+.cal-cell:active .num { transform: scale(0.9); transition-duration: 100ms; }
+.cal-cell.today .num { color: var(--accent); font-weight: 750; }
+.cal-cell[data-level="4"].today .num { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.cal-cell .dot {
+  position: absolute; z-index: 2; bottom: 5px; left: 50%; width: 6px; height: 6px; margin-left: -3px;
+  border-radius: 50%; background: var(--mark-in); box-shadow: 0 0 0 2px var(--solid);
+}
+.cal-cell.blank { cursor: default; }
+/* One selection ring that travels between days on a spring, instead of each day toggling its own. */
+.cal-sel {
+  position: absolute; left: 0; top: 0; z-index: 1;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 2.5px var(--accent), 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform var(--spring-dur) var(--spring), opacity 180ms var(--ease-out);
+}
+.legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 4px 0; font-size: 12px; color: var(--text-2); }
+.legend .sw { width: 12px; height: 12px; border-radius: 3px; }
+.legend .gap { flex: 1; }
+
+.chart-card { padding: 18px 16px 12px; margin-bottom: 18px; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 12px; }
+.chart-head h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.chart { position: relative; height: 132px; }
+.gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--hairline); }
+.gridline span { position: absolute; left: 0; bottom: 2px; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.axis { position: absolute; left: 0; right: 0; bottom: 0; border-top: 1px solid color-mix(in srgb, var(--text) 22%, transparent); }
+.bars { position: absolute; inset: 18px 0 0 0; display: grid; grid-template-columns: repeat(31, 1fr); }
+.bar-slot {
+  -webkit-appearance: none; appearance: none;
+  position: relative; border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation;
+}
+.bar-track { position: absolute; top: 0; bottom: 0; left: 50%; width: 7px; margin-left: -3.5px; overflow: hidden; }
+.bar {
+  position: absolute; inset: 0;
+  border-radius: 4px 4px 0 0; /* rounded data-end, square on the baseline (the track clips it) */
+  background: var(--mark-out);
+  transform: translateY(100%);
+  transition: transform 380ms var(--ease-in-out), opacity 200ms ease;
+}
+.bars.has-sel .bar { opacity: 0.45; }
+.bars.has-sel .sel .bar { opacity: 1; }
+.chart-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; color: var(--text-2); }
+.x-labels { display: grid; grid-template-columns: repeat(31, 1fr); margin-top: 6px; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.x-labels span { text-align: center; }
+
+.day-sum { margin: -2px 6px 10px; font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.empty-small { text-align: center; color: var(--text-2); padding: 18px; font-size: 15px; }
+
 /* ---------- settings ---------- */
-.section { margin-bottom: 18px; }
-.section h2 { font-size: 15px; font-weight: 600; color: var(--text-2); margin: 0 6px 8px; }
-.section .card { padding: 18px; display: grid; gap: 12px; }
+.section .card.stack { padding: 18px; display: grid; gap: 12px; }
 .note { margin: 0; font-size: 14px; color: var(--text-2); }
 .status { margin: 0; min-height: 20px; font-size: 14px; color: var(--green); font-weight: 600; }
 
@@ -300,8 +433,10 @@ input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; }
 .money .input { padding-left: 32px; font-variant-numeric: tabular-nums; }
 .money.big::before { font-size: 30px; left: 16px; }
 .money.big .input { font-size: 34px; font-weight: 700; min-height: 68px; padding-left: 40px; letter-spacing: -0.02em; }
-.error { margin: 0; min-height: 0; color: var(--red); font-size: 14px; font-weight: 600; }
+.error { margin: 0; color: var(--red); font-size: 14px; font-weight: 600; }
 .error:empty { display: none; }
+.error.shake { animation: shake 320ms var(--ease-out); }
+@keyframes shake { 20% { transform: translateX(-6px); } 45% { transform: translateX(5px); } 70% { transform: translateX(-3px); } }
 
 /* ---------- tab bar ---------- */
 .tabbar {
@@ -315,12 +450,20 @@ input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; }
   border-radius: 999px;
   z-index: 10;
 }
+.tab-pill {
+  position: absolute; left: 0; top: 6px; height: 54px;
+  border-radius: 999px;
+  background: var(--field);
+  box-shadow: inset 0 1px 0 var(--edge-low), 0 2px 8px rgba(0, 0, 0, 0.06);
+  transition: transform var(--spring-dur) var(--spring);
+}
 .tab {
   -webkit-appearance: none;
   appearance: none;
+  position: relative;
   border: 0;
   background: transparent;
-  min-width: 92px;
+  width: 76px;
   min-height: 54px;
   border-radius: 999px;
   display: grid;
@@ -332,16 +475,52 @@ input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; }
   color: var(--text-2);
   cursor: pointer;
   touch-action: manipulation;
-  transition: transform 160ms var(--ease-out);
+  transition: transform 160ms var(--ease-out), color 200ms ease;
 }
 .tab svg { width: 24px; height: 24px; }
-.tab:active { transform: scale(0.95); transition-duration: 100ms; }
-.tab[aria-current="page"] { color: var(--accent); background: var(--field); box-shadow: inset 0 1px 0 var(--edge-low); }
+.tab:active { transform: scale(0.94); transition-duration: 100ms; }
+.tab[aria-current="page"] { color: var(--accent); }
+
+/* ---------- toast (Sonner-style: enters from behind the tab bar, leaves the same way) ---------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(env(safe-area-inset-bottom), 14px) + 76px);
+  width: min(380px, calc(100% - 28px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 8px 8px 18px;
+  border-radius: 22px;
+  font-size: 15px;
+  font-weight: 600;
+  z-index: 9;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, calc(100% + 40px)) scale(0.96);
+  transition: transform 260ms var(--ease-out), opacity 260ms var(--ease-out), visibility 0s 260ms;
+}
+.toast.in {
+  opacity: 1; visibility: visible; pointer-events: auto;
+  transform: translate(-50%, 0);
+  transition: transform 400ms ease, opacity 400ms ease, visibility 0s;
+}
+.toast-undo {
+  -webkit-appearance: none; appearance: none; border: 0; cursor: pointer;
+  min-height: 40px; padding: 0 14px; border-radius: 14px;
+  background: var(--field); color: var(--accent); font-weight: 650; font-size: 15px;
+  transition: transform 160ms var(--ease-out);
+}
+.toast-undo:active { transform: scale(0.95); transition-duration: 100ms; }
 
 @media (hover: hover) and (pointer: fine) {
   .row:hover { background-color: var(--hairline); }
   .tab:hover { color: var(--text); }
+  .tab[aria-current="page"]:hover { color: var(--accent); }
   .btn-plain:hover { border-color: var(--accent); }
+  .cal-cell:not(.blank):hover .num { font-weight: 700; }
 }
 
 /* ---------- dialogs ---------- */
@@ -356,11 +535,11 @@ dialog {
   overscroll-behavior: contain;
 }
 dialog::backdrop { background: transparent; }
-.scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity 200ms var(--ease-out); }
-dialog.in .scrim { opacity: 1; transition-duration: 300ms; }
+.scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity 220ms var(--ease-out); }
+dialog.in .scrim { opacity: 1; transition-duration: 320ms; }
 
-/* Sheet: enter 320ms on the iOS drawer curve, exit faster (220ms). Transitions, so a quick
-   re-open mid-close retargets from where it is instead of restarting. */
+/* Sheet: enter 320ms on the iOS drawer curve, exit 220ms. Transitions, so a re-open mid-close
+   retargets from where it is. Drag the top down to dismiss: 1:1 while the finger is down. */
 .sheet {
   position: absolute;
   left: 0; right: 0; bottom: 0;
@@ -369,12 +548,14 @@ dialog.in .scrim { opacity: 1; transition-duration: 300ms; }
   margin: 0 auto;
   border-radius: 30px 30px 0 0;
   border-bottom: 0;
-  padding: 8px calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 20px);
+  padding: 0 calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 24px) calc(env(safe-area-inset-left) + 20px);
   overflow-y: auto;
   transform: translateY(100%);
   transition: transform 220ms var(--ease-drawer);
 }
 dialog.in .sheet { transform: none; transition-duration: 320ms; }
+html.dragging main, dialog.dragging .sheet, dialog.dragging .scrim { transition: none; }
+.sheet-top { padding-top: 8px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .grabber { width: 38px; height: 5px; border-radius: 3px; background: var(--hairline); margin: 0 auto 6px; }
 @media (prefers-color-scheme: dark) { .grabber { background: rgba(255, 255, 255, 0.2); } }
 .sheet-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; margin-bottom: 14px; }
@@ -404,12 +585,20 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
 .alert .btn-ok { background: var(--accent); color: #fff; }
 .alert .btn-ok.danger { background: #e03131; color: #fff; }
 
+/* Reduced motion: keep feedback and fades, drop travel, springs and the page push. */
 @media (prefers-reduced-motion: reduce) {
-  .btn:active, .tab:active { transform: none; opacity: 0.7; }
+  .btn:active, .tab:active, .toast-undo:active, .action:active .action-icon, .cal-cell:active .num { transform: none; }
+  .btn:active, .tab:active, .toast-undo:active { opacity: 0.7; }
+  html.pushed main { transform: none; }
   .sheet { transform: none; opacity: 0; transition: opacity 200ms ease; }
   dialog.in .sheet { opacity: 1; transition-duration: 200ms; }
   .alert, dialog.in .alert { transform: translate(-50%, -50%); }
-  .row.enter { animation-name: fade-in; }
+  .toast, .toast.in { transform: translate(-50%, 0); }
+  .tab-pill, .cal-sel { transition-duration: 0ms; }
+  .bar { transition: opacity 200ms ease; }
+  .split > span { transition: none; }
+  .row.enter { animation: fade-in 200ms ease both, row-flash 1400ms ease 100ms both; }
+  .error.shake { animation: none; }
   @keyframes fade-in { from { opacity: 0; } }
 }
 </style>
@@ -421,7 +610,7 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
   <!-- Primera vez -->
   <section id="setup" class="view" hidden>
     <div class="setup">
-      <div class="glass card">
+      <div class="glass card" id="setupCard">
         <h1>Hola 👋</h1>
         <p>¿Cuánto dinero tienes hoy en tu tarjeta? Ese será tu saldo inicial.</p>
         <form id="setupForm" novalidate>
@@ -443,7 +632,7 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
     <p class="eyebrow">Mi tarjeta</p>
     <div class="glass card balance-card">
       <p class="balance-label">Saldo actual</p>
-      <p id="balance" class="balance" aria-live="polite">$0.00</p>
+      <p id="balance" class="balance roll">$0.00</p>
       <p id="balanceSub" class="balance-sub"></p>
     </div>
     <div class="actions">
@@ -465,12 +654,76 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
     <p id="empty" class="empty">Aún no hay movimientos.<br>Apunta tu primer gasto desde Inicio.</p>
   </section>
 
+  <!-- Resumen -->
+  <section id="summary" class="view" hidden>
+    <h1>Resumen</h1>
+    <div class="month-bar">
+      <button id="prevMonth" class="btn glass icon-btn" type="button" aria-label="Mes anterior">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h2 id="monthTitle" class="month-title" aria-live="polite"></h2>
+      <button id="nextMonth" class="btn glass icon-btn" type="button" aria-label="Mes siguiente">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+
+    <div class="glass card stats">
+      <div>
+        <span class="stat-label"><i class="key in"></i>Entró</span>
+        <span id="statIn" class="stat-val roll"></span>
+      </div>
+      <div>
+        <span class="stat-label"><i class="key out"></i>Salió</span>
+        <span id="statOut" class="stat-val roll"></span>
+      </div>
+      <div class="split" aria-hidden="true"><span id="splitIn" class="split-in"></span><span id="splitOut" class="split-out"></span></div>
+      <div class="net">
+        <span class="stat-label">Balance del mes</span>
+        <span id="statNet" class="stat-val roll"></span>
+      </div>
+    </div>
+
+    <div class="glass-lite card cal-card">
+      <div class="cal-week" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+      <div class="cal-grid">
+        <div id="calSel" class="cal-sel" aria-hidden="true"></div>
+        <div id="calDays" class="cal-days"></div>
+      </div>
+      <div class="legend" aria-hidden="true">
+        <span>Gastaste menos</span>
+        <i class="sw" style="background:var(--heat-1)"></i><i class="sw" style="background:var(--heat-2)"></i><i class="sw" style="background:var(--heat-3)"></i><i class="sw" style="background:var(--heat-4)"></i>
+        <span>más</span>
+        <span class="gap"></span>
+        <i class="key in"></i><span>entró dinero</span>
+      </div>
+    </div>
+
+    <div class="glass-lite card chart-card">
+      <div class="chart-head"><h3>Gastos por día</h3><span id="chartNote" class="muted" style="font-size:13px"></span></div>
+      <div class="chart">
+        <div class="gridline" style="top:18px"><span id="gTop"></span></div>
+        <div class="gridline" style="top:calc(18px + (100% - 18px) / 2)"><span id="gMid"></span></div>
+        <div id="bars" class="bars"></div>
+        <div class="axis"></div>
+        <div id="chartEmpty" class="chart-empty" hidden>Sin gastos este mes</div>
+      </div>
+      <div class="x-labels" aria-hidden="true">
+        <span style="grid-column:1">1</span><span style="grid-column:8">8</span><span style="grid-column:15">15</span><span style="grid-column:22">22</span><span style="grid-column:29">29</span>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2 id="dayTitle" class="section-h"></h2>
+      <div id="dayBody"></div>
+    </div>
+  </section>
+
   <!-- Ajustes -->
   <section id="settings" class="view" hidden>
     <h1>Ajustes</h1>
     <div class="section">
       <h2>Saldo inicial</h2>
-      <form id="baseForm" class="glass card" novalidate>
+      <form id="baseForm" class="glass card stack" novalidate>
         <label class="field">
           <span>Saldo con el que empezaste</span>
           <div class="money"><input id="baseAmount" class="input" inputmode="decimal" enterkeyhint="done" autocomplete="off"></div>
@@ -482,7 +735,7 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
     </div>
     <div class="section">
       <h2>Respaldo</h2>
-      <div class="glass card">
+      <div class="glass card stack">
         <button id="exportBtn" class="btn btn-plain" type="button">Exportar respaldo (.json)</button>
         <button class="btn btn-plain" type="button" data-import>Importar respaldo</button>
         <p id="backupStatus" class="status" role="status"></p>
@@ -492,7 +745,7 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
     </div>
     <div class="section">
       <h2>Zona de peligro</h2>
-      <div class="glass card">
+      <div class="glass card stack">
         <button id="wipeBtn" class="btn btn-plain danger" type="button">Borrar todo</button>
       </div>
     </div>
@@ -500,6 +753,7 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
 </main>
 
 <nav id="tabbar" class="tabbar glass" aria-label="Secciones" hidden>
+  <span id="tabPill" class="tab-pill" aria-hidden="true"></span>
   <button class="tab" type="button" data-view="home">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></svg>
     Inicio
@@ -508,21 +762,32 @@ dialog.in .alert { opacity: 1; transform: translate(-50%, -50%); transition-dura
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
     Historial
   </button>
+  <button class="tab" type="button" data-view="summary">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M8 17v-3M12 17v-5M16 17v-2"/></svg>
+    Resumen
+  </button>
   <button class="tab" type="button" data-view="settings">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
     Ajustes
   </button>
 </nav>
 
+<div id="toast" class="toast glass-strong" role="status" aria-live="polite">
+  <span id="toastMsg"></span>
+  <button id="toastUndo" class="toast-undo" type="button">Deshacer</button>
+</div>
+
 <!-- Formulario de movimiento -->
 <dialog id="txDialog" data-exit="220" aria-labelledby="txTitle">
   <div class="scrim" data-close></div>
   <div class="sheet glass-strong">
-    <div class="grabber" aria-hidden="true"></div>
-    <div class="sheet-head">
-      <button class="btn-link" type="button" data-close style="justify-self:start">Cancelar</button>
-      <h2 id="txTitle">Nuevo gasto</h2>
-      <span></span>
+    <div class="sheet-top">
+      <div class="grabber" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <button class="btn-link" type="button" data-close style="justify-self:start">Cancelar</button>
+        <h2 id="txTitle">Nuevo gasto</h2>
+        <span></span>
+      </div>
     </div>
     <form id="txForm" novalidate>
       <label class="field">
@@ -564,14 +829,21 @@ const KEY = 'mis-gastos-v1';
 const MAX_NOTE = 80;
 const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => reduceMotion.matches;
 
 const moneyFmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+const money0Fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
 const timeFmt = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit' });
 const fullFmt = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
 const dayFmt = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
 const dayFmtYear = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const dayShortFmt = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long' });
+const monthFmt = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric' });
 const money = (cents) => moneyFmt.format(cents / 100);
+const signed = (cents) => (cents < 0 ? '−' : '+') + money(Math.abs(cents));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ---------- data ----------
 // Amounts are integer cents. state = { base, tx: [{ id, type: 'gasto'|'ingreso', cents, note, ts }] }
@@ -636,8 +908,79 @@ function ledger() {
 }
 const currentBalance = () => state.tx.reduce((b, t) => b + (t.type === 'ingreso' ? t.cents : -t.cents), state.base);
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const dayKey = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+const kindLabel = (type) => (type === 'gasto' ? 'Gasto' : 'Ingreso');
+
+// ---------- motion helpers ----------
+// Rolling digits (iOS numericText): only the characters that changed move. New ones rise in from the
+// direction the value moved (dir 1 = up, -1 = down) through a light blur; old ones leave the other way.
+// Left-to-right wave with shrinking gaps so it reads as one gesture, not a queue.
+function rollText(el, text, dir = 0, opts = {}) {
+  const from = opts.from ?? el.dataset.text ?? el.textContent;
+  el.dataset.text = text;
+  clearTimeout(el._rollDone);
+  if (from === text || !dir) { el.textContent = text; return; }
+  const delay0 = opts.delay || 0;
+  if (reduced()) {
+    el.textContent = text;
+    el.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 200, delay: delay0, easing: 'ease', fill: 'backwards' });
+    return;
+  }
+  const off = text.length - from.length;
+  const frag = document.createDocumentFragment();
+  let k = 0;
+  let last = delay0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const oc = from[i - off] || '';
+    const wrap = document.createElement('span');
+    wrap.className = 'ch';
+    const nw = document.createElement('span');
+    nw.className = 'ch-new';
+    nw.textContent = ch;
+    wrap.append(nw);
+    if (ch !== oc) {
+      const delay = delay0 + Math.round(110 * (1 - Math.pow(0.78, k++)));
+      last = Math.max(last, delay);
+      nw.animate(
+        [{ transform: `translateY(${dir * 0.6}em)`, opacity: 0, filter: 'blur(4px)' }, { transform: 'none', opacity: 1, filter: 'blur(0px)' }],
+        { duration: 380, delay, easing: EASE_OUT, fill: 'backwards' },
+      );
+      if (oc.trim()) {
+        const old = document.createElement('span');
+        old.className = 'ch-old';
+        old.textContent = oc;
+        wrap.append(old);
+        old.animate(
+          [{ transform: 'none', opacity: 1, filter: 'blur(0px)' }, { transform: `translateY(${-dir * 0.6}em)`, opacity: 0, filter: 'blur(4px)' }],
+          { duration: 260, delay, easing: EASE_OUT, fill: 'both' },
+        );
+      }
+    }
+    frag.append(wrap);
+  }
+  el.replaceChildren(frag);
+  el._rollDone = setTimeout(() => { el.textContent = text; }, last + 420); // back to plain text for readers
+}
+const dirOf = (next, prev) => (prev == null || next === prev ? 0 : next > prev ? 1 : -1);
+
+function enter(el, { x = 0, y = 0, duration = 300, delay = 0 } = {}) {
+  const from = reduced() ? { opacity: 0 } : { opacity: 0, transform: `translate(${x}px, ${y}px)` };
+  return el.animate([from, { opacity: 1, transform: 'none' }], { duration: reduced() ? 200 : duration, delay, easing: EASE_OUT, fill: 'backwards' });
+}
+
+// Collapse a leaving element: it stops taking space while it fades, so neighbours close the gap together.
+function collapse(el) {
+  const h = el.offsetHeight;
+  el.style.overflow = 'hidden';
+  const end = { height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px', marginBottom: '0px', opacity: 0 };
+  if (!reduced()) end.transform = 'translateX(-14px)';
+  return el.animate([{ height: h + 'px', minHeight: '0px', opacity: 1, transform: 'none' }, end],
+    { duration: 240, easing: EASE_OUT, fill: 'forwards' }).finished.catch(() => {});
+}
 
 // ---------- dialogs ----------
+const mainEl = $('main');
 function openDialog(d) {
   clearTimeout(d._closeTimer);
   if (!d.open) d.showModal();
@@ -645,13 +988,14 @@ function openDialog(d) {
   d.classList.add('in');
   document.documentElement.classList.add('locked');
 }
-function closeDialog(d) {
+function closeDialog(d, ms) {
   if (!d.classList.contains('in')) return;
   d.classList.remove('in');
+  if (d === txDialog) document.documentElement.classList.remove('pushed');
   d._closeTimer = setTimeout(() => {
     d.close();
     if (!document.querySelector('dialog[open]')) document.documentElement.classList.remove('locked');
-  }, Number(d.dataset.exit));
+  }, ms ?? Number(d.dataset.exit));
 }
 
 const askDialog = $('#askDialog');
@@ -680,50 +1024,99 @@ $('#askOk').addEventListener('click', () => answer(true));
 askDialog.addEventListener('click', (e) => { if (e.target.closest('[data-cancel]')) answer(false); });
 askDialog.addEventListener('cancel', (e) => { e.preventDefault(); answer(false); });
 
-// ---------- views ----------
-const views = ['setup', 'home', 'history', 'settings'];
+// ---------- toast with undo ----------
+const toastEl = $('#toast');
+let toastTimer = 0;
+let toastUndo = null;
+function toast(message, undo) {
+  $('#toastMsg').textContent = message;
+  toastUndo = undo || null;
+  $('#toastUndo').hidden = !undo;
+  toastEl.classList.add('in');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 4500);
+}
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastEl.classList.remove('in');
+  toastUndo = null;
+}
+$('#toastUndo').addEventListener('click', () => { const u = toastUndo; hideToast(); if (u) u(); });
+document.addEventListener('visibilitychange', () => { // don't let it time out while the app is in the background
+  if (document.hidden) clearTimeout(toastTimer);
+  else if (toastEl.classList.contains('in')) toastTimer = setTimeout(hideToast, 3000);
+});
+
+// ---------- views & tab bar ----------
+const TABS = ['home', 'history', 'summary', 'settings'];
+let currentView = null;
+function placePill(view, animate) {
+  const tab = document.querySelector(`.tab[data-view="${view}"]`);
+  const pill = $('#tabPill');
+  if (!tab) return;
+  if (!animate) pill.style.transition = 'none';
+  pill.style.width = tab.offsetWidth + 'px';
+  pill.style.transform = `translateX(${tab.offsetLeft}px)`;
+  if (!animate) { void pill.offsetWidth; pill.style.transition = ''; }
+}
 function show(view) {
-  for (const v of views) $('#' + v).hidden = v !== view;
-  $('#tabbar').hidden = view === 'setup';
-  for (const tab of document.querySelectorAll('.tab')) {
+  const prev = currentView;
+  currentView = view;
+  for (const v of ['setup', ...TABS]) $('#' + v).hidden = v !== view;
+  const bar = $('#tabbar');
+  const barWasHidden = bar.hidden;
+  bar.hidden = view === 'setup';
+  for (const tab of $$('.tab')) {
     if (tab.dataset.view === view) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
+  if (view !== 'setup') placePill(view, !barWasHidden && prev !== view);
   if (view === 'home') renderHome();
   if (view === 'history') renderHistory();
+  if (view === 'summary') renderSummary({ entering: true });
   if (view === 'settings') renderSettings();
   window.scrollTo(0, 0);
+  // Tabs are siblings: the new view comes in from the side of the tab you moved toward.
+  if (prev && prev !== 'setup' && prev !== view && view !== 'setup') {
+    const dir = Math.sign(TABS.indexOf(view) - TABS.indexOf(prev));
+    enter($('#' + view), { x: dir * 20, duration: 240 });
+  }
 }
-for (const tab of document.querySelectorAll('.tab')) {
-  tab.addEventListener('click', () => show(tab.dataset.view));
+for (const tab of $$('.tab')) tab.addEventListener('click', () => show(tab.dataset.view));
+addEventListener('resize', () => { if (currentView && currentView !== 'setup') placePill(currentView, false); placeSel(false); });
+
+function refreshCurrent(prevAfters) {
+  if (currentView === 'home') renderHome();
+  if (currentView === 'history') renderHistory(prevAfters);
+  if (currentView === 'summary') renderSummary({ prevAfters });
 }
 
 // ---------- home ----------
 let shownBalance = null;
 let lastAddedId = null;
-function renderHome(direction = 0) {
+function renderHome(dir = 0, delay = 0) {
   const bal = currentBalance();
   const el = $('#balance');
-  el.textContent = money(bal);
+  rollText(el, money(bal), shownBalance === null ? 0 : (dir || dirOf(bal, shownBalance)), { delay });
   el.classList.toggle('negative', bal < 0);
   const n = state.tx.length;
   $('#balanceSub').textContent = `Saldo inicial ${money(state.base)} · ${n} ${n === 1 ? 'movimiento' : 'movimientos'}`;
-  // State indication: the new number settles in from the direction money moved.
-  // Delay lets the sheet clear first; fill 'backwards' hides the new value until it starts.
-  if (direction && shownBalance !== null && bal !== shownBalance) {
-    const from = reduceMotion.matches
-      ? { opacity: 0.25 }
-      : { opacity: 0.25, transform: `translateY(${direction * 10}px)` };
-    el.animate([from, { opacity: 1, transform: 'none' }], { duration: 280, delay: 120, easing: EASE_OUT, fill: 'backwards' });
-  }
   shownBalance = bal;
 }
-for (const b of document.querySelectorAll('[data-kind]')) {
-  b.addEventListener('click', () => openTx(b.dataset.kind));
+// First open of the app: the balance card leads, the two actions follow it. Once per launch.
+function introHome() {
+  enter($('.eyebrow'), { duration: 400 });
+  enter($('.balance-card'), { y: 14, duration: 480 });
+  enter($('.action.expense'), { y: 10, duration: 440, delay: 60 });
+  enter($('.action.income'), { y: 10, duration: 440, delay: 95 });
+  $('#tabbar').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, easing: 'ease' });
 }
+for (const b of $$('[data-kind]')) b.addEventListener('click', () => openTx(b.dataset.kind));
 
-// ---------- add movement ----------
+// ---------- add movement (sheet) ----------
 const txDialog = $('#txDialog');
+const sheetEl = $('#txDialog .sheet');
+const sheetScrim = $('#txDialog .scrim');
 let txKind = 'gasto';
 function localInputValue(date) {
   const d = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -735,26 +1128,91 @@ function openTx(kind) {
   $('#txForm').reset();
   $('#txErr').textContent = '';
   $('#txWhen').value = localInputValue(new Date());
+  hideToast();
+  mainEl.style.transformOrigin = `50% ${window.scrollY}px`; // recede toward the top of what you see
+  document.documentElement.classList.add('pushed');
   openDialog(txDialog);
   $('#txAmount').focus({ preventScroll: true }); // same tap -> iOS opens the keypad
 }
 txDialog.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeTx(); });
 txDialog.addEventListener('cancel', (e) => { e.preventDefault(); closeTx(); });
-function closeTx() {
+function closeTx(ms) {
   if (document.activeElement) document.activeElement.blur();
-  closeDialog(txDialog);
+  closeDialog(txDialog, ms);
+}
+
+// Drag the top of the sheet down to dismiss. Track phase: 1:1, no easing. Release: dismiss on distance
+// OR a flick; otherwise snap back. Scrim and page push follow the same progress value.
+let drag = null;
+const rubber = (x, dim) => (x * dim * 0.55) / (dim + 0.55 * x);
+sheetEl.addEventListener('pointerdown', (e) => {
+  if (drag || !e.isPrimary || !e.target.closest('.sheet-top') || e.target.closest('button')) return;
+  drag = { id: e.pointerId, y0: e.clientY, h: sheetEl.offsetHeight, dy: 0, active: false, hist: [{ y: e.clientY, t: e.timeStamp }] };
+  sheetEl.setPointerCapture(e.pointerId);
+});
+sheetEl.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const raw = e.clientY - drag.y0;
+  if (!drag.active) {
+    if (Math.abs(raw) < 4) return;
+    drag.active = true;
+    txDialog.classList.add('dragging');
+    document.documentElement.classList.add('dragging');
+    if (document.activeElement) document.activeElement.blur(); // keyboard down while you drag
+  }
+  const dy = raw >= 0 ? raw : -rubber(-raw, drag.h); // resistance past the top, not a wall
+  const p = Math.max(0, dy) / drag.h;
+  drag.dy = dy;
+  sheetEl.style.transform = `translateY(${dy}px)`;
+  sheetScrim.style.opacity = String(1 - p);
+  if (!reduced()) mainEl.style.transform = `translateY(${6 * (1 - p)}px) scale(${0.94 + 0.06 * p})`;
+  drag.hist.push({ y: e.clientY, t: e.timeStamp });
+  if (drag.hist.length > 6) drag.hist.shift();
+});
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag;
+  drag = null;
+  if (!d.active) return;
+  // Velocity over the last 100ms up to the release: a drag that stopped before lifting is not a flick.
+  const recent = d.hist.filter((h) => e.timeStamp - h.t <= 100);
+  const v = recent.length ? (e.clientY - recent[0].y) / Math.max(16, e.timeStamp - recent[0].t) : 0; // px/ms, + is down
+  txDialog.classList.remove('dragging');
+  document.documentElement.classList.remove('dragging');
+  sheetEl.style.transform = '';
+  sheetScrim.style.opacity = '';
+  mainEl.style.transform = '';
+  if (d.dy > d.h * 0.3 || v > 0.45) {
+    // Leave at roughly the finger's speed: faster flick, shorter exit.
+    const ms = Math.round(Math.min(300, Math.max(140, (d.h - d.dy) / Math.max(v, 1.4))));
+    sheetEl.style.transitionDuration = ms + 'ms';
+    closeTx(ms);
+    setTimeout(() => { sheetEl.style.transitionDuration = ''; }, ms + 30);
+  } else {
+    sheetEl.style.transitionDuration = '240ms'; // snap back fast: the UI shouldn't argue in slow motion
+    setTimeout(() => { sheetEl.style.transitionDuration = ''; }, 260);
+  }
+}
+sheetEl.addEventListener('pointerup', endDrag);
+sheetEl.addEventListener('pointercancel', endDrag);
+
+function shakeError(el, msg) {
+  el.textContent = msg;
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
 }
 $('#txForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const cents = parseCents($('#txAmount').value);
   if (!cents) {
-    $('#txErr').textContent = 'Escribe un monto mayor a $0.00';
+    shakeError($('#txErr'), 'Escribe un monto mayor a $0.00');
     $('#txAmount').focus();
     return;
   }
   const ts = new Date($('#txWhen').value).getTime(); // "YYYY-MM-DDTHH:MM" is parsed as local time
   if (!Number.isFinite(ts)) {
-    $('#txErr').textContent = 'Revisa la fecha y hora';
+    shakeError($('#txErr'), 'Revisa la fecha y hora');
     return;
   }
   const t = { id: newId(), type: txKind, cents, note: $('#txNote').value.trim().slice(0, MAX_NOTE), ts };
@@ -762,10 +1220,20 @@ $('#txForm').addEventListener('submit', (e) => {
   if (!persist()) { state.tx.pop(); return; }
   lastAddedId = t.id;
   closeTx();
-  renderHome(txKind === 'ingreso' ? 1 : -1);
+  // The number changes as the sheet clears (cause, then effect); the toast follows it up.
+  if (currentView === 'home') renderHome(t.type === 'ingreso' ? 1 : -1, 120);
+  else refreshCurrent();
+  setTimeout(() => toast(`${kindLabel(t.type)} de ${money(t.cents)} guardado`, () => undoAdd(t.id)), 160);
 });
+function undoAdd(id) {
+  const i = state.tx.findIndex((t) => t.id === id);
+  if (i < 0) return;
+  const [removed] = state.tx.splice(i, 1);
+  if (!persist()) { state.tx.splice(i, 0, removed); return; }
+  refreshCurrent();
+}
 
-// ---------- history ----------
+// ---------- rows (history + day detail) ----------
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -778,11 +1246,41 @@ function dayLabel(d) {
   const diff = Math.round((today - day) / 864e5);
   if (diff === 0) return 'Hoy';
   if (diff === 1) return 'Ayer';
-  const s = (d.getFullYear() === today.getFullYear() ? dayFmt : dayFmtYear).format(d);
-  return s.charAt(0).toUpperCase() + s.slice(1);
+  return cap((d.getFullYear() === today.getFullYear() ? dayFmt : dayFmtYear).format(d));
 }
-const kindLabel = (type) => (type === 'gasto' ? 'Gasto' : 'Ingreso');
-function renderHistory() {
+function rowEl(r) {
+  const d = new Date(r.ts);
+  const row = el('button', 'row');
+  row.type = 'button';
+  row.dataset.id = r.id;
+  row.setAttribute('aria-haspopup', 'dialog');
+  const main = el('span', 'row-main');
+  main.append(el('span', 'row-note', r.note || kindLabel(r.type)), el('span', 'row-time', timeFmt.format(d)));
+  const side = el('span', 'row-side');
+  side.append(
+    el('span', 'row-amt ' + (r.type === 'gasto' ? 'neg' : 'pos'), (r.type === 'gasto' ? '−' : '+') + money(r.cents)),
+    el('span', 'row-after roll', 'Saldo ' + money(r.after)),
+  );
+  row.append(main, side);
+  if (r.id === lastAddedId) row.classList.add('enter');
+  row.addEventListener('click', () => askDelete(r, row));
+  return row;
+}
+const snapshotAfters = () => new Map([...$$('.row')].map((r) => [r.dataset.id, r.querySelector('.row-after').textContent]));
+// After a delete/undo, the running balances that changed roll to their new value.
+function rollAfters(container, prev) {
+  if (!prev) return;
+  for (const row of container.querySelectorAll('.row')) {
+    const before = prev.get(row.dataset.id);
+    const after = row.querySelector('.row-after');
+    if (before && before !== after.textContent) {
+      const parse = (s) => (parseCents(s.replace(/[^\d.,]/g, '')) || 0) * (/[-−]/.test(s) ? -1 : 1);
+      rollText(after, after.textContent, dirOf(parse(after.textContent), parse(before)) || 1, { from: before, delay: 60 });
+    }
+  }
+}
+
+function renderHistory(prevAfters) {
   const list = $('#list');
   list.replaceChildren();
   const rows = ledger().reverse();
@@ -791,34 +1289,21 @@ function renderHistory() {
   let groupKey = '';
   for (const r of rows) {
     const d = new Date(r.ts);
-    const key = d.toDateString();
+    const key = dayKey(d);
     if (key !== groupKey) {
       groupKey = key;
       const sec = el('section', 'day');
-      sec.append(el('h2', 'day-h', dayLabel(d)));
-      group = el('div', 'day-card');
+      sec.append(el('h2', 'section-h day-h', dayLabel(d)));
+      group = el('div', 'day-card glass-lite');
       sec.append(group);
       list.append(sec);
     }
-    const row = el('button', 'row');
-    row.type = 'button';
-    row.dataset.id = r.id;
-    row.setAttribute('aria-haspopup', 'dialog');
-    const main = el('span', 'row-main');
-    main.append(el('span', 'row-note', r.note || kindLabel(r.type)), el('span', 'row-time', timeFmt.format(d)));
-    const side = el('span', 'row-side');
-    const sign = r.type === 'gasto' ? '−' : '+';
-    side.append(
-      el('span', 'row-amt ' + (r.type === 'gasto' ? 'neg' : 'pos'), sign + money(r.cents)),
-      el('span', 'row-after', 'Saldo ' + money(r.after)),
-    );
-    row.append(main, side);
-    if (r.id === lastAddedId) row.classList.add('enter');
-    row.addEventListener('click', () => askDelete(r, row));
-    group.append(row);
+    group.append(rowEl(r));
   }
-  lastAddedId = null; // entrance plays once
+  rollAfters(list, prevAfters);
+  lastAddedId = null; // the highlight plays once
 }
+
 async function askDelete(r, row) {
   const what = `${kindLabel(r.type)} de ${money(r.cents)}${r.note ? ' · ' + r.note : ''}\n${fullFmt.format(new Date(r.ts))}`;
   const ok = await ask({ title: '¿Borrar este movimiento?', message: what + '\n\nEl saldo se recalculará.', ok: 'Borrar' });
@@ -827,14 +1312,215 @@ async function askDelete(r, row) {
   if (i < 0) return;
   const [removed] = state.tx.splice(i, 1);
   if (!persist()) { state.tx.splice(i, 0, removed); return; }
-  const out = row.animate(
-    [{ opacity: 1 }, reduceMotion.matches ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.98)' }],
-    { duration: 160, easing: EASE_OUT, fill: 'forwards' },
-  );
-  await out.finished.catch(() => {});
-  renderHistory();
-  renderHome();
+  const prev = snapshotAfters();
+  const card = row.parentElement;
+  // Last row of its day: the whole day leaves (in Historial), so no empty card is left behind.
+  const target = card.children.length === 1 && card.closest('.day') ? card.closest('.day') : row;
+  await collapse(target);
+  refreshCurrent(prev);
+  toast('Movimiento borrado', () => {
+    state.tx.splice(Math.min(i, state.tx.length), 0, removed);
+    if (!persist()) { state.tx.splice(state.tx.indexOf(removed), 1); return; }
+    lastAddedId = removed.id;
+    const before = snapshotAfters();
+    refreshCurrent(before);
+  });
 }
+
+// ---------- summary: month calendar + charts ----------
+let sumMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+let selKey = dayKey(new Date());
+let barsDrawn = false;
+let shownStats = null;
+
+function monthData(L) {
+  const y = sumMonth.getFullYear();
+  const m = sumMonth.getMonth();
+  const days = new Date(y, m + 1, 0).getDate();
+  const out = new Array(days).fill(0);
+  const inn = new Array(days).fill(0);
+  for (const t of L) {
+    const d = new Date(t.ts);
+    if (d.getFullYear() === y && d.getMonth() === m) (t.type === 'gasto' ? out : inn)[d.getDate() - 1] += t.cents;
+  }
+  const sum = (a) => a.reduce((s, v) => s + v, 0);
+  return { y, m, days, out, inn, totalOut: sum(out), totalIn: sum(inn) };
+}
+function niceCeil(cents) {
+  if (cents <= 0) return 0;
+  const v = cents / 100;
+  const e = 10 ** Math.floor(Math.log10(v));
+  for (const k of [1, 2, 2.5, 5, 10]) if (k * e >= v) return Math.round(k * e * 100);
+  return cents;
+}
+
+// 31 fixed slots, built once, so a month change morphs each bar instead of rebuilding the chart.
+const barsEl = $('#bars');
+for (let i = 1; i <= 31; i++) {
+  const slot = el('button', 'bar-slot');
+  slot.type = 'button';
+  slot.dataset.day = i;
+  const track = el('span', 'bar-track');
+  track.append(el('span', 'bar'));
+  slot.append(track);
+  slot.addEventListener('click', () => select(dayKey(new Date(sumMonth.getFullYear(), sumMonth.getMonth(), i))));
+  barsEl.append(slot);
+}
+
+function renderSummary({ dir = 0, entering = false, prevAfters } = {}) {
+  const L = ledger();
+  const data = monthData(L);
+  const now = new Date();
+  const monthName = cap(monthFmt.format(sumMonth));
+  const title = $('#monthTitle');
+  title.textContent = monthName;
+  if (dir) enter(title, { x: dir * 16, duration: 260 });
+  $('#nextMonth').disabled = data.y > now.getFullYear() || (data.y === now.getFullYear() && data.m >= now.getMonth());
+
+  // Stats: numbers roll toward their new value. First visit of the launch, they roll in from blank.
+  const first = !shownStats;
+  const prev = shownStats || { inn: 0, out: 0, net: 0 };
+  const net = data.totalIn - data.totalOut;
+  rollText($('#statIn'), '+' + money(data.totalIn), first ? 1 : dirOf(data.totalIn, prev.inn), first ? { from: '' } : {});
+  rollText($('#statOut'), '−' + money(data.totalOut), first ? 1 : dirOf(data.totalOut, prev.out), first ? { from: '' } : {});
+  rollText($('#statNet'), signed(net), first ? 1 : dirOf(net, prev.net), first ? { from: '' } : {});
+  shownStats = { inn: data.totalIn, out: data.totalOut, net };
+  const total = data.totalIn + data.totalOut;
+  const f = total ? data.totalIn / total : 0;
+  const gap = data.totalIn && data.totalOut ? 1 : 0; // 2px surface gap between the two parts
+  $('#splitIn').style.clipPath = `inset(0 calc(${(1 - f) * 100}% + ${gap}px) 0 0 round 4px)`;
+  $('#splitOut').style.clipPath = total ? `inset(0 0 0 calc(${f * 100}% + ${gap}px) round 4px)` : 'inset(0 0 0 100% round 4px)';
+
+  buildCalendar(data, dir);
+  updateChart(data, entering && !barsDrawn);
+  barsDrawn = true;
+  renderDay(L, { animate: false, prevAfters });
+}
+
+function buildCalendar(data, dir) {
+  const box = $('#calDays');
+  box.replaceChildren();
+  const lead = (new Date(data.y, data.m, 1).getDay() + 6) % 7; // weeks start on Monday
+  const max = Math.max(...data.out);
+  const todayKey = dayKey(new Date());
+  const monthLong = cap(new Intl.DateTimeFormat('es-MX', { month: 'long' }).format(sumMonth));
+  for (let i = 0; i < 42; i++) { // always 6 rows: switching months never changes the card height
+    const day = i - lead + 1;
+    if (day < 1 || day > data.days) { box.append(el('span', 'cal-cell blank')); continue; }
+    const key = dayKey(new Date(data.y, data.m, day));
+    const out = data.out[day - 1];
+    const inn = data.inn[day - 1];
+    const cell = el('button', 'cal-cell');
+    cell.type = 'button';
+    cell.dataset.key = key;
+    cell.dataset.level = out ? Math.max(1, Math.ceil((out / max) * 4)) : 0;
+    if (key === todayKey) cell.classList.add('today');
+    cell.setAttribute('aria-pressed', String(key === selKey));
+    cell.setAttribute('aria-label', `${day} de ${monthLong}` + (out ? `, gastaste ${money(out)}` : '') + (inn ? `, entró ${money(inn)}` : ''));
+    cell.append(el('span', 'num', String(day)));
+    if (inn) cell.append(el('span', 'dot'));
+    cell.addEventListener('click', () => select(key));
+    box.append(cell);
+  }
+  if (dir) enter(box, { x: dir * 24, duration: 300 });
+  placeSel(false);
+}
+
+function placeSel(animate) {
+  const sel = $('#calSel');
+  const cell = selKey && document.querySelector(`#calDays [data-key="${selKey}"]`);
+  if (!cell || !cell.offsetWidth) { sel.style.opacity = '0'; return; }
+  const wasHidden = sel.style.opacity !== '1';
+  if (!animate || wasHidden) sel.style.transition = 'opacity 180ms ' + EASE_OUT;
+  sel.style.width = cell.offsetWidth - 2 + 'px';
+  sel.style.height = cell.offsetHeight - 2 + 'px';
+  sel.style.transform = `translate(${cell.offsetLeft + 1}px, ${cell.offsetTop + 1}px)`;
+  sel.style.opacity = '1';
+  if (!animate || wasHidden) { void sel.offsetWidth; sel.style.transition = ''; }
+}
+
+function updateChart(data, entrance) {
+  const top = niceCeil(Math.max(...data.out));
+  $('#gTop').textContent = top ? money0Fmt.format(top / 100) : '';
+  $('#gMid').textContent = top ? money0Fmt.format(top / 200) : '';
+  $('#chartEmpty').hidden = data.totalOut > 0;
+  $('#chartNote').textContent = data.totalOut ? `${data.out.filter(Boolean).length} días con gastos` : '';
+  const monthLong = new Intl.DateTimeFormat('es-MX', { month: 'long' }).format(sumMonth);
+  const selInMonth = selKey && selKey.startsWith(`${data.y}-${data.m + 1}-`);
+  barsEl.classList.toggle('has-sel', !!selInMonth);
+  const slots = barsEl.children;
+  for (let i = 0; i < 31; i++) {
+    const slot = slots[i];
+    const bar = slot.querySelector('.bar');
+    const exists = i < data.days;
+    slot.style.visibility = exists ? '' : 'hidden';
+    const f = exists && top ? data.out[i] / top : 0;
+    const target = `translateY(${(1 - f) * 100}%)`;
+    slot.classList.toggle('sel', selKey === `${data.y}-${data.m + 1}-${i + 1}`);
+    slot.setAttribute('aria-label', `${i + 1} de ${monthLong}: ${money(exists ? data.out[i] : 0)} en gastos`);
+    if (entrance && !reduced()) {
+      // Bars rise from the baseline once per launch, left to right with easing-shaped delays (<=180ms).
+      bar.style.transition = 'none';
+      bar.style.transform = 'translateY(100%)';
+      void bar.offsetWidth;
+      const delay = Math.round(180 * Math.sin(((i / 30) * Math.PI) / 2)) + 60;
+      bar.style.transition = `transform 400ms ${EASE_OUT} ${delay}ms, opacity 200ms ease`;
+      bar.style.transform = target;
+      setTimeout(() => { bar.style.transition = ''; }, delay + 420);
+    } else {
+      bar.style.transform = target;
+    }
+  }
+}
+
+function select(key) {
+  if (key === selKey) return;
+  selKey = key;
+  for (const c of $$('#calDays .cal-cell[data-key]')) c.setAttribute('aria-pressed', String(c.dataset.key === key));
+  placeSel(true);
+  const [y, m, d] = key.split('-').map(Number);
+  barsEl.classList.add('has-sel');
+  for (const s of barsEl.children) s.classList.toggle('sel', y === sumMonth.getFullYear() && m === sumMonth.getMonth() + 1 && Number(s.dataset.day) === d);
+  renderDay(ledger(), { animate: true });
+}
+
+function renderDay(L, { animate, prevAfters }) {
+  const box = $('#dayBody');
+  const titleEl = $('#dayTitle');
+  const inMonth = selKey && selKey.startsWith(`${sumMonth.getFullYear()}-${sumMonth.getMonth() + 1}-`);
+  box.replaceChildren();
+  if (!inMonth) {
+    titleEl.textContent = 'Toca un día del calendario para ver sus movimientos';
+    return;
+  }
+  const [y, m, d] = selKey.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const label = dayLabel(date);
+  titleEl.textContent = label === 'Hoy' || label === 'Ayer' ? `${label} · ${dayShortFmt.format(date)}` : label;
+  const rows = L.filter((t) => dayKey(new Date(t.ts)) === selKey).reverse();
+  if (!rows.length) {
+    box.append(el('p', 'empty-small glass-lite card', 'Sin movimientos este día'));
+  } else {
+    const out = rows.filter((r) => r.type === 'gasto').reduce((s, r) => s + r.cents, 0);
+    const inn = rows.filter((r) => r.type === 'ingreso').reduce((s, r) => s + r.cents, 0);
+    box.append(el('p', 'day-sum', `Salió ${money(out)} · Entró ${money(inn)}`));
+    const card = el('div', 'day-card glass-lite');
+    for (const r of rows) card.append(rowEl(r));
+    box.append(card);
+    rollAfters(box, prevAfters);
+  }
+  // Selecting a day: the ring travels on its spring, the detail settles in under it.
+  if (animate) enter(box, { y: 6, duration: 240 });
+}
+
+function shiftMonth(delta) {
+  sumMonth = new Date(sumMonth.getFullYear(), sumMonth.getMonth() + delta, 1);
+  const now = new Date();
+  selKey = sumMonth.getFullYear() === now.getFullYear() && sumMonth.getMonth() === now.getMonth() ? dayKey(now) : null;
+  renderSummary({ dir: delta });
+}
+$('#prevMonth').addEventListener('click', () => shiftMonth(-1));
+$('#nextMonth').addEventListener('click', () => shiftMonth(1));
 
 // ---------- settings ----------
 function renderSettings() {
@@ -858,14 +1544,13 @@ function flash(node, text) {
 $('#baseForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const cents = parseCents($('#baseAmount').value);
-  if (cents === null) { $('#baseErr').textContent = 'Escribe un monto válido'; return; }
+  if (cents === null) { shakeError($('#baseErr'), 'Escribe un monto válido'); return; }
   $('#baseErr').textContent = '';
   const prev = state.base;
   state.base = cents;
   if (!persist()) { state.base = prev; return; }
   document.activeElement.blur();
   $('#baseAmount').value = (cents / 100).toFixed(2);
-  renderHome();
   flash($('#baseStatus'), 'Saldo inicial actualizado ✓');
 });
 
@@ -893,9 +1578,7 @@ $('#exportBtn').addEventListener('click', async () => {
   flash($('#backupStatus'), 'Respaldo descargado ✓');
 });
 
-for (const b of document.querySelectorAll('[data-import]')) {
-  b.addEventListener('click', () => $('#importFile').click());
-}
+for (const b of $$('[data-import]')) b.addEventListener('click', () => $('#importFile').click());
 $('#importFile').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
@@ -922,8 +1605,9 @@ $('#importFile').addEventListener('change', async (e) => {
   if (!persist()) { state = prev; return; }
   requestPersistentStorage();
   shownBalance = null;
-  if (prev) { renderSettings(); renderHome(); flash($('#backupStatus'), 'Respaldo importado ✓'); }
-  else show('home');
+  shownStats = null;
+  if (prev) { renderSettings(); flash($('#backupStatus'), 'Respaldo importado ✓'); }
+  else { show('home'); introHome(); }
 });
 
 $('#wipeBtn').addEventListener('click', async () => {
@@ -934,7 +1618,10 @@ $('#wipeBtn').addEventListener('click', async () => {
   localStorage.removeItem(KEY);
   state = null;
   shownBalance = null;
+  shownStats = null;
+  hideToast();
   show('setup');
+  enter($('#setupCard'), { y: 14, duration: 480 });
 });
 
 // ---------- setup ----------
@@ -942,7 +1629,7 @@ $('#setupForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const cents = parseCents($('#setupAmount').value);
   if (cents === null) {
-    $('#setupErr').textContent = 'Escribe tu saldo, por ejemplo 1250.50';
+    shakeError($('#setupErr'), 'Escribe tu saldo, por ejemplo 1250.50');
     return;
   }
   state = { base: cents, tx: [] };
@@ -951,11 +1638,13 @@ $('#setupForm').addEventListener('submit', (e) => {
   document.activeElement.blur();
   $('#setupForm').reset();
   show('home');
+  introHome();
 });
 
 // ---------- boot ----------
 document.addEventListener('touchstart', () => {}, { passive: true }); // lets iOS Safari apply :active
-if (state) { requestPersistentStorage(); show('home'); } else show('setup');
+if (state) { requestPersistentStorage(); show('home'); introHome(); }
+else { show('setup'); enter($('#setupCard'), { y: 14, duration: 480 }); }
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }

@@ -1,6 +1,6 @@
 // Cache-first: the app shell is served from the phone, so it opens with no signal.
 // shortcut: updates only arrive when CACHE changes; bump the version on every change you publish.
-const CACHE = 'mis-gastos-v1';
+const CACHE = 'mis-gastos-v2';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
